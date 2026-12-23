@@ -1,0 +1,60 @@
+# md2docx
+
+把一个目录的 Markdown 转换成符合模板规范的 Word 文档。
+
+`md2docx` 将结构化的 Markdown 文件（分篇章节、表格、图、引用、公式）注入你提供的
+`.docx` 模板，随后执行排版修正，使结果与模板一致：标题与题注样式、三线表及按内容
+分配的列宽、页眉页脚与页码、引用条目重排、中文标点规范、目录域结构——最后通过
+Microsoft Word 更新全部域与目录并导出 PDF。
+
+## 流水线
+
+```
+md2docx build     # Markdown + 模板 -> 草稿 DOCX
+md2docx polish    # 草稿             -> 排版合规 DOCX
+md2docx finalize  # 成稿             -> 更新域/目录 + 导出 PDF（Windows + Word）
+md2docx check     # 最终 PDF         -> 自动化抽查
+md2docx all       # 按顺序执行以上四步
+```
+
+## 快速开始
+
+准备一个文档目录：
+
+```
+mydoc/
+├── doc.toml        # 可选:文档级设置(文件名、输出、封面字段)
+├── meta.md         # 元数据(标题/作者/…)+ 前置节内容
+├── ch01.md ...     # 内容文件,按自然顺序合并
+├── refs.md         # 引用条目,一行一条
+├── figures/        # Markdown 引用的图片
+└── template.docx   # 也可以放在别处,用 --template 指向它
+```
+
+运行：
+
+```bash
+md2docx all --doc-dir ./mydoc --template ./template.docx --out-dir ./dist
+```
+
+最小示例见 `examples/sample-doc/`，Markdown 方言见 `docs/markdown-conventions.md`。
+
+## 模板档案
+
+所有与模板相关的常量都在**档案（profile）**文件里（样式、节地标、页眉关系 ID、
+页面几何…）。仓库自带结构示例 `profiles/example-numbered.toml`；为你自己的模板
+编写档案即可，无需改代码（见 `docs/profile-reference.md`）。档案是纯 TOML。
+
+## 平台说明
+
+- `build`、`polish`、`check` 为纯 Python（仅标准库）。
+- `finalize` 通过 COM 自动化 Microsoft Word，因此需要 **Windows + Word**。
+  成品 DOCX 本来就要在 Word/WPS 中打开，域与目录的权威更新放在这一步。
+
+## 开发
+
+```bash
+python -m unittest discover tests
+```
+
+排版规则经过两份真实长文档实战验证；回归测试对生成结果做逐字节对比。

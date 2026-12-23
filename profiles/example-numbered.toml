@@ -1,0 +1,65 @@
+# Example template profile for md2docx.
+#
+# A profile describes every template-specific constant of a numbered-heading
+# Word template: style identifiers, landmark section titles, header
+# relationship IDs and page geometry. Copy this file, replace the values with
+# the ones measured from YOUR template, and pass it via --profile.
+# See docs/profile-reference.md for how to measure each value.
+
+[meta]
+name = "example-numbered"
+
+[styles]
+heading = { h1 = "2", h2 = "3", h3 = "4", h4 = "5" }   # heading paragraph styles, level 1-4
+refs = "42"                                            # reference entry paragraph style
+caption = "43"                                         # table/figure caption paragraph style
+toc_title = "49"                                       # TOC title paragraph style
+toc_entries = ["22", "25", "16"]                       # TOC entry paragraph styles, level 1-3
+table = "28"                                           # table style referenced by tables
+formula = "44"                                         # display-formula paragraph style
+
+[landmarks]
+# Exact section titles (after stripping) used to locate the document parts.
+abstract = "摘  要"
+toc_title = "目录"
+ch1 = "前言"
+thanks = "结语"
+refs = "参考资料"
+appendix = "附  录"
+achievement = "成果清单"
+annex_prefix = "附件"
+
+[rels]
+# Header relationship IDs inside word/_rels/document.xml.rels of the template.
+chapter_header = "rId23"     # header showing the current level-1 title
+body_header = "rId17"        # generic body header
+annex_header = "rId29"       # header of the final attachment section
+
+[layout]
+content_width_twips = 8959   # text-area width: page width - 2 * margins
+table_width_twips = 8738     # total width of full-width tables
+table_font_half_points = 21  # table body font size (21 = 10.5 pt)
+row_min_height_twips = 358   # minimum table row height
+max_figure_width_inch = 5.8  # figures wider than this are scaled down
+assumed_dpi = 96             # dpi assumed when converting image pixels to EMU
+
+[cover]
+# A cover paragraph containing ALL of these strings is the subtitle line and
+# is replaced by the configured subtitle.
+subtitle_markers = ["標題甲", "標題乙"]
+title_size = 36              # cover title font size (half-points)
+date_size = 32               # cover date font size (half-points)
+font = "宋体"                # cover font
+
+[sections]
+template_total_sects = 14    # sectPr count of the original template
+template_para_sects = 13     # paragraph-level sectPr count of the template
+base_doc_sects = 8           # expected document sectPr count = base + content files
+
+[[back_sections]]
+key = "closing"              # landmark key (must exist under [landmarks])
+file = "closing.md"          # optional Markdown file with the section body
+
+[[back_sections]]
+key = "appendix"
+file = "appendix.md"

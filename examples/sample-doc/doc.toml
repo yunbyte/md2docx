@@ -1,0 +1,19 @@
+files = "ch*.md"
+meta = "meta.md"
+figures = "figures"
+refs = "refs.md"
+profile = "example-numbered"
+out_name = "sample.docx"
+out_dir = "out"
+subtitle = ""
+abstract_skip_prefixes = []
+cover_title_marker = "文档标题"
+
+[[front_matter]]
+label = "关键词："
+key = "keywords"
+preserve = true
+
+[[cover_fields]]
+find = "XXXX"
+from = "author"
