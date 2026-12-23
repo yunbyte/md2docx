@@ -10,7 +10,6 @@ __pycache__/
 .Python
 build/
 develop-eggs/
-dist/
 downloads/
 eggs/
 .eggs/
@@ -221,3 +220,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# md2docx local outputs, per-document configs and local template copies
+# (doc dirs live outside the repo; never commit school templates)
+.regression/
+work/
+out/
+dist/
+template.docx
+template-*.docx
+*.local.toml
