@@ -221,12 +221,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# md2docx local outputs, per-document configs and local template copies
-# (doc dirs live outside the repo; never commit school templates)
+# md2docx local outputs and per-document configs (stay local, never committed)
+workspace/
 .regression/
-work/
-out/
-dist/
 template.docx
 template-*.docx
 *.local.toml
+out/
+dist/

@@ -23,6 +23,18 @@ class TestOmml(unittest.TestCase):
         with self.assertRaises(LatexError):
             latex_to_omml(r'\unknowncmd{x}')
 
+    def test_build_p_formula_uses_omml_module(self):
+        from md2docx.build import p_formula
+
+        xml = p_formula(
+            r'S_{\text{vec}} = \frac{\sum_{i=1}^{d} u_i \cdot v_i}{\sqrt{\sum_{i=1}^{d} u_i^2} \cdot \sqrt{\sum_{i=1}^{d} v_i^2}}',
+            '2-1',
+        )
+        self.assertIn('<m:f>', xml)
+        self.assertIn('<m:nary>', xml)
+        self.assertIn('<m:rad>', xml)
+        self.assertIn('（2-1）', xml)
+
 
 if __name__ == '__main__':
     unittest.main()

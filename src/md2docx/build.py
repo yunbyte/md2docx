@@ -10,6 +10,8 @@
 的内容。
 """
 
+import fnmatch
+import io
 import re
 import struct
 import zipfile
@@ -32,6 +34,7 @@ EQ_STY = "44"
 TOC_STY = {1: "22", 2: "25", 3: "16"}
 TOC_TITLE_STY = "49"
 FIG_MAX_W_EMU = int(5.8 * 914400)
+FIG_MAX_H_EMU = 0
 FIG_DPI = 96
 # ---------------------------------------------------------------- XML 工具
 
@@ -210,174 +213,7 @@ def tbl_three_line(rows: list[list[str]]) -> str:
 
 
 # ---------------------------------------------------------------- LaTeX → OMML(子集)
-
-GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "theta": "θ",
-         "lambda": "λ", "mu": "μ", "rho": "ρ", "sigma": "σ", "tau": "τ", "phi": "φ",
-         "omega": "ω", "pi": "π", "eta": "η", "xi": "ξ"}
-OPS = {"times": "×", "cdot": "·", "pm": "±", "leq": "≤", "geq": "≥", "neq": "≠",
-       "approx": "≈", "infty": "∞", "sim": "~", "propto": "∝"}
-
-
-class LatexError(Exception):
-    pass
-
-
-class OMML:
-    def __init__(self, src: str):
-        self.s = src.strip()
-        self.i = 0
-
-    def peek(self):
-        return self.s[self.i] if self.i < len(self.s) else ""
-
-    def take(self, n=1):
-        c = self.s[self.i:self.i + n]
-        self.i += n
-        return c
-
-    def take_cmd(self):
-        m = re.match(r"\\([A-Za-z]+)", self.s[self.i:])
-        if not m:
-            return None
-        self.i += m.end()
-        return m.group(1)
-
-    def take_group(self):
-        if self.peek() == "{":
-            depth = 0
-            start = self.i
-            while self.i < len(self.s):
-                c = self.take()
-                if c == "{":
-                    depth += 1
-                elif c == "}":
-                    depth -= 1
-                    if depth == 0:
-                        return self.s[start + 1:self.i - 1]
-            raise LatexError("unclosed {")
-        return self.take()
-
-    def skip_ws(self):
-        while self.i < len(self.s) and self.s[self.i] == " ":
-            self.i += 1
-
-    def mr(self, text: str) -> str:
-        return ('<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>'
-                f"<m:t>{esc(text)}</m:t></m:r>")
-
-    def parse(self) -> str:
-        out = self.parse_rel()
-        self.skip_ws()
-        if self.i < len(self.s):
-            raise LatexError(f"trailing input near {self.s[self.i:]!r}")
-        return out
-
-    def parse_rel(self) -> str:
-        left = self.parse_term()
-        while True:
-            self.skip_ws()
-            c = self.peek()
-            cmd = self.take_cmd() if c == "\\" else None
-            if cmd in ("leq", "geq", "neq", "approx", "sim", "propto"):
-                left += self.mr(OPS[cmd])
-            elif c in "<>=":
-                self.take()
-                left += self.mr(c)
-            else:
-                if cmd:
-                    raise LatexError(f"unexpected \\{cmd}")
-                return left
-
-    def parse_term(self) -> str:
-        left = self.parse_unary()
-        while True:
-            self.skip_ws()
-            c = self.peek()
-            cmd = self.take_cmd() if c == "\\" else None
-            if cmd in ("times", "cdot", "pm"):
-                left += self.mr(OPS[cmd])
-            elif c in "+-":
-                self.take()
-                left += self.mr(c)
-            elif cmd == "frac":
-                num = self.parse_brace_arg()
-                den = self.parse_brace_arg()
-                left += f"<m:f><m:num>{num}</m:num><m:den>{den}</m:den></m:f>"
-            else:
-                if cmd:
-                    raise LatexError(f"unexpected \\{cmd} in term")
-                return left
-
-    def parse_brace_arg(self) -> str:
-        self.skip_ws()
-        if self.peek() == "{":
-            g = self.take_group()
-            return OMML(g).parse_rel()
-        return self.parse_unary()
-
-    def parse_unary(self) -> str:
-        base = self.parse_atom()
-        while self.peek() in "_^":
-            kind = self.take()
-            arg = self.parse_brace_arg()
-            if self.peek() in "_^":
-                kind2 = self.take()
-                arg2 = self.parse_brace_arg()
-                a, b = (arg, arg2) if (kind, kind2) == ("_", "^") else (arg2, arg)
-                base = f"<m:sSubSup><m:e>{base}</m:e><m:sub>{a}</m:sub><m:sup>{b}</m:sup></m:sSubSup>"
-            elif kind == "_":
-                base = f"<m:sSub><m:e>{base}</m:e><m:sub>{arg}</m:sub></m:sSub>"
-            else:
-                base = f"<m:sSup><m:e>{base}</m:e><m:sup>{arg}</m:sup></m:sSup>"
-        return base
-
-    def parse_atom(self) -> str:
-        self.skip_ws()
-        c = self.peek()
-        if c == "\\":
-            cmd = self.take_cmd()
-            if cmd in GREEK:
-                return self.mr(GREEK[cmd])
-            if cmd in OPS:
-                return self.mr(OPS[cmd])
-            if cmd == "sqrt":
-                arg = self.parse_brace_arg()
-                return (f'<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/>'
-                        f"<m:e>{arg}</m:e></m:rad>")
-            if cmd == "sum":
-                sub = self.parse_brace_arg()
-                sup = self.parse_brace_arg()
-                body = self.parse_brace_arg()
-                return ('<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/></m:naryPr>'
-                        f"<m:sub>{sub}</m:sub><m:sup>{sup}</m:sup><m:e>{body}</m:e></m:nary>")
-            if cmd == "text":
-                return self.mr(self.take_group())
-            if cmd in ("left", "right"):
-                return self.mr(self.take())
-            raise LatexError(f"unsupported \\{cmd}")
-        if c == "(":
-            self.take()
-            inner = self.parse_rel()
-            self.skip_ws()
-            if self.peek() == ")":
-                self.take()
-            return self.mr("(") + inner + self.mr(")")
-        if c.isdigit() or c == ".":
-            num = re.match(r"[\d.]+", self.s[self.i:]).group(0)
-            self.take(len(num))
-            return self.mr(num)
-        if c.isalpha():
-            return self.mr(self.take())
-        if c == "":
-            raise LatexError("unexpected end")
-        self.take()
-        return self.mr(c)
-
-
-def latex_to_omml(src: str) -> str:
-    body = OMML(src).parse()
-    return ('<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
-            f"{body}</m:oMath>")
+# 解析实现已拆至 omml.py,此处直接复用顶部导入的 LatexError 与 latex_to_omml。
 
 
 def p_formula(latex: str, num: str) -> str:
@@ -413,7 +249,8 @@ def image_size(path: Path):
     raise LatexError(f"无法识别图片尺寸: {path}")
 
 
-def drawing_xml(rid: str, w_px: int, h_px: int) -> str:
+def drawing_dims(w_px: int, h_px: int):
+    """按档案版心宽/高上限计算图片在 Word 中的 (cx, cy) EMU 尺寸。"""
     dpi = FIG_DPI
     max_w = FIG_MAX_W_EMU
     cx = int(w_px / dpi * 914400)
@@ -421,6 +258,44 @@ def drawing_xml(rid: str, w_px: int, h_px: int) -> str:
     if cx > max_w:
         cy = int(cy * max_w / cx)
         cx = max_w
+    if FIG_MAX_H_EMU and cy > FIG_MAX_H_EMU:
+        cx = int(cx * FIG_MAX_H_EMU / cy)
+        cy = FIG_MAX_H_EMU
+    return cx, cy
+
+
+def enhance_figure_bytes(path: Path, cx: int, cy: int, target_dpi: int = 300, gamma: float = 1.18) -> bytes:
+    """对 UI 截图副本做轻度清晰度增强(不改动原图,不裁剪白边):
+    按目标印刷 DPI 以 LANCZOS 高质量重采样 + 暗部文字对比度微加深 + 轻度 USM 锐化。
+    若环境未安装 Pillow 则回退原图字节。"""
+    try:
+        from PIL import Image, ImageFilter
+    except ImportError:
+        print(f"  [warn] 未安装 Pillow,跳过图片清晰度增强: {path.name}")
+        return path.read_bytes()
+    with Image.open(path) as im:
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            rgb = bg
+        else:
+            rgb = im.convert("RGB")
+        target_w = max(1, round(cx / 914400 * target_dpi))
+        target_h = max(1, round(cy / 914400 * target_dpi))
+        if rgb.width > target_w and rgb.height > target_h:
+            rgb = rgb.resize((target_w, target_h), Image.Resampling.LANCZOS)
+        if gamma and abs(gamma - 1.0) > 1e-3:
+            lut = [int(round(((v / 255.0) ** gamma) * 255)) for v in range(256)]
+            rgb = rgb.point(lut * 3)
+        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=0.8, percent=90, threshold=3))
+        out = io.BytesIO()
+        rgb.save(out, format="PNG", optimize=True, dpi=(target_dpi, target_dpi))
+        return out.getvalue()
+
+
+def drawing_xml(rid: str, w_px: int, h_px: int) -> str:
+    cx, cy = drawing_dims(w_px, h_px)
     pid = DOC_PR_ID[0]
     DOC_PR_ID[0] += 1
     return (f'<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" '
@@ -534,12 +409,16 @@ def read_optional(name):
 
 
 class Builder:
-    def __init__(self):
+    def __init__(self, enhance_patterns=None, enhance_dpi=300, enhance_gamma=1.18):
         self.fig = self.tbl = self.eq = 0
         self.chapter = 0
         self.rels_to_add = []
         self.media = {}
         self.next_rid = 1000
+        self.enhance_patterns = list(enhance_patterns or [])
+        self.enhance_dpi = int(enhance_dpi or 300)
+        self.enhance_gamma = float(enhance_gamma or 1.18)
+        self.enhanced_count = 0
 
     def reset_chapter(self, n):
         self.chapter = n
@@ -581,7 +460,8 @@ class Builder:
                 path = (DOC_DIR / rel).resolve()
                 if not path.exists():
                     print(f"  [warn] 缺少图片: {rel}(以占位框代替,补图后重跑即可)")
-                    buf.append('<w:p><w:pPr><w:wordWrap w:val="0"/><w:jc w:val="center"/></w:pPr>'
+                    buf.append('<w:p><w:pPr><w:wordWrap w:val="0"/>'
+                               '<w:ind w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/></w:pPr>'
                                f'<w:r><w:rPr><w:b/><w:bCs/></w:rPr>'
                                f'<w:t>（图待补：{esc(path.name)}）</w:t></w:r></w:p>')
                     buf.append(p_caption("图", self.caption_num("图"), caption))
@@ -593,8 +473,15 @@ class Builder:
                 self.rels_to_add.append(
                     f'<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/'
                     f'officeDocument/2006/relationships/image" Target="{target}"/>')
-                self.media[f"word/{target}"] = path.read_bytes()
-                buf.append(f'<w:p><w:pPr><w:wordWrap w:val="0"/><w:jc w:val="center"/></w:pPr>'
+                if any(fnmatch.fnmatch(path.name, pat) for pat in self.enhance_patterns):
+                    cx, cy = drawing_dims(w, h)
+                    img_bytes = enhance_figure_bytes(path, cx, cy, self.enhance_dpi, self.enhance_gamma)
+                    self.enhanced_count += 1
+                else:
+                    img_bytes = path.read_bytes()
+                self.media[f"word/{target}"] = img_bytes
+                buf.append('<w:p><w:pPr><w:wordWrap w:val="0"/>'
+                           '<w:ind w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/></w:pPr>'
                            f"<w:r>{drawing_xml(rid, w, h)}</w:r></w:p>")
                 buf.append(p_caption("图", self.caption_num("图"), caption))
             elif kind == "formula":
@@ -620,12 +507,18 @@ class Builder:
 def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
     global DOC_DIR, TEMPLATE_PATH, OUT_PATH, CONTENT_W, TABLE_W
     global HEAD_STY, CAP_STY, REF_STY, TBL_STY, EQ_STY, TOC_STY, TOC_TITLE_STY
-    global FIG_MAX_W_EMU, FIG_DPI
+    global FIG_MAX_W_EMU, FIG_MAX_H_EMU, FIG_DPI
+    TOC_REG.clear()
+    BM_IDS.clear()
+    _bm_next[0] = 900
+    DOC_PR_ID[0] = 100
     DOC_DIR, TEMPLATE_PATH, OUT_PATH = doc_dir, template, out_path
     lay = prof.layout
     CONTENT_W = lay['content_width_twips']
     TABLE_W = lay['table_width_twips']
     FIG_MAX_W_EMU = int(lay['max_figure_width_inch'] * 914400)
+    max_h_in = lay.get('max_figure_height_inch', 0)
+    FIG_MAX_H_EMU = int(max_h_in * 914400) if max_h_in else 0
     FIG_DPI = lay['assumed_dpi']
     st = prof.styles
     HEAD_STY = {1: st['heading']['h1'], 2: st['heading']['h2'], 3: st['heading']['h3'], 4: st['heading']['h4']}
@@ -673,9 +566,21 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
             if ln.strip()]
 
 
-    b = Builder()
+    b = Builder(
+        enhance_patterns=getattr(cfg, 'enhance_figures', []),
+        enhance_dpi=getattr(cfg, 'enhance_figures_dpi', 300),
+        enhance_gamma=getattr(cfg, 'enhance_figures_gamma', 1.18),
+    )
     back_files = {bs['key']: bs['file'] for bs in prof.back_sections}
-    back_blocks = {bs['key']: read_optional(doc_dir / back_files[bs['key']]) for bs in prof.back_sections}
+    back_blocks = {}
+    for bs in prof.back_sections:
+        key = bs['key']
+        blks = read_optional(doc_dir / back_files[key])
+        lm_txt = re.sub(r'\s+', '', prof.landmarks.get(key, ''))
+        # 后置节标题由模板地标统一生成,若 md 首块是同名一级标题则自动跳过,避免重复
+        if blks and blks[0][0] == 'h' and blks[0][1] == 1 and re.sub(r'\s+', '', blks[0][2]) == lm_txt:
+            blks = blks[1:]
+        back_blocks[key] = blks
 
     # ---- 封面(整段替换题目/日期,信息表 XXXX 顺序替换)
     cover = "".join(x for _, x in elems[:sect_marks[0] + 1])
@@ -690,10 +595,31 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
         if k:
             runs.append("<w:r><w:br/></w:r>")
         runs.append(f"<w:r>{trpr}<w:t>{esc(ln)}</w:t></w:r>")
-    title_para = ('<w:p><w:pPr><w:wordWrap w:val="0"/>'
-                  '<w:ind w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/></w:pPr>'
-                  + "".join(runs) + "</w:p>")
-    cover = replace_para_containing(cover, f"<w:t>{esc(cfg.cover_title_marker)}</w:t>", title_para)
+    if getattr(cfg, 'cover_keep_title_marker', False):
+        marker_para = ('<w:p><w:pPr><w:wordWrap w:val="0"/>'
+                       '<w:ind w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/></w:pPr>'
+                       f'<w:r>{trpr}<w:t>{esc(cfg.cover_title_marker)}</w:t></w:r></w:p>')
+        title_paras = "".join(
+            '<w:p><w:pPr><w:wordWrap w:val="0"/><w:spacing w:before="120"/>'
+            '<w:ind w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/></w:pPr>'
+            f'<w:r>{trpr}<w:t>{esc(ln)}</w:t></w:r></w:p>'
+            for ln in title_lines
+        )
+        cover = replace_para_containing(cover, f"<w:t>{esc(cfg.cover_title_marker)}</w:t>",
+                                        marker_para + title_paras)
+        after_pos = cover.index(title_paras) + len(title_paras)
+        drop = len(title_lines)
+        while drop > 0:
+            m_empty = re.match(r'\s*(<w:p\b[^>]*>(?:(?!</w:p>).)*?</w:p>)', cover[after_pos:], re.S)
+            if not m_empty or '<w:t' in m_empty.group(1) or '<w:drawing' in m_empty.group(1):
+                break
+            cover = cover[:after_pos] + cover[after_pos + m_empty.end():]
+            drop -= 1
+    else:
+        title_para = ('<w:p><w:pPr><w:wordWrap w:val="0"/>'
+                      '<w:ind w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/></w:pPr>'
+                      + "".join(runs) + "</w:p>")
+        cover = replace_para_containing(cover, f"<w:t>{esc(cfg.cover_title_marker)}</w:t>", title_para)
 
     for f in cfg.cover_fields:
         cover = cover.replace(f"<w:t>{f['find']}</w:t>", f"<w:t>{esc(meta.get(f.get('from', ''), ''))}</w:t>", 1)
@@ -714,12 +640,15 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
     abs_buf = [p_heading(1, prof.landmarks['abstract'], suppress_num=True, bookmark=new_bm("_TocC"),
                          extra_ppr='<w:spacing w:before="480" w:after="240"/>')]
     abs_buf += [p_body(t) for t in abstract]
+    fm_fl = int(getattr(cfg, 'front_matter_first_line', 0) or 0)
+    fm_ind = (f'<w:ind w:firstLine="{fm_fl}" w:firstLineChars="{round(fm_fl / 2.4)}"/>'
+              if fm_fl > 0 else '<w:ind w:firstLine="0" w:firstLineChars="0"/>')
     for k, item in enumerate(cfg.front_matter):
         if k:
-            abs_buf.append("<w:p/>")
+            abs_buf.append(f'<w:p><w:pPr>{fm_ind}</w:pPr></w:p>')
         pres = ' xml:space="preserve"' if item.get('preserve') else ''
         abs_buf.append(
-            '<w:p><w:pPr><w:wordWrap w:val="0"/><w:ind w:firstLine="0" w:firstLineChars="0"/></w:pPr>'
+            f'<w:p><w:pPr><w:wordWrap w:val="0"/>{fm_ind}</w:pPr>'
             f'<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t{pres}>{esc(item["label"])}</w:t></w:r>'
             f"<w:r>{RPR_EAST}<w:t>{esc(meta.get(item['key'], ''))}</w:t></w:r></w:p>")
     abs_buf.append(wrap_sect(sect_abs))
@@ -776,13 +705,23 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
     expected_sects = prof.sections['base_doc_sects'] + n_ch
     assert n_sect == expected_sects, f"sectPr 数量异常: {n_sect} != {expected_sects}"
 
-    # ---- settings: 打开时更新域
+    # ---- settings: 打开时更新域 + 可选禁止 Word 保存时自动压缩图片
     settings = parts["word/settings.xml"].decode("utf-8")
     if "updateFields" not in settings:
         if "<w:compat>" in settings:
             settings = settings.replace("<w:compat>", '<w:updateFields w:val="true"/><w:compat>', 1)
         else:
             settings = settings.replace("</w:settings>", '<w:updateFields w:val="true"/></w:settings>')
+    if getattr(cfg, 'do_not_compress_pictures', False) and "doNotAutoCompressPictures" not in settings:
+        if "<w:doNotIncludeSubdocsInStats/>" in settings:
+            settings = settings.replace(
+                "<w:doNotIncludeSubdocsInStats/>",
+                "<w:doNotIncludeSubdocsInStats/><w:doNotAutoCompressPictures/>", 1)
+        elif "<w:shapeDefaults>" in settings:
+            settings = settings.replace(
+                "<w:shapeDefaults>", "<w:doNotAutoCompressPictures/><w:shapeDefaults>", 1)
+        else:
+            settings = settings.replace("</w:settings>", "<w:doNotAutoCompressPictures/></w:settings>")
 
     # ---- relationships / content types / media
     rels = parts["word/_rels/document.xml.rels"].decode("utf-8")
@@ -804,8 +743,9 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
         for name, data in parts.items():
             z.writestr(name, data)
 
+    enh = f", 清晰度增强: {b.enhanced_count}" if b.enhanced_count else ""
     print(f"生成完成: {out_path}")
-    print(f"  内容分篇: {n_ch}/{len(chapters)}, 目录条目: {len(TOC_REG)}, 引用条目: {len(refs)}, 新增图片: {len(b.media)}")
+    print(f"  内容分篇: {n_ch}/{len(chapters)}, 目录条目: {len(TOC_REG)}, 引用条目: {len(refs)}, 新增图片: {len(b.media)}{enh}")
 
 
 if __name__ == "__main__":

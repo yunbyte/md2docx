@@ -71,8 +71,9 @@ def cmd_finalize(args):
         src = doc_dir / src
     dst = Path(args.out) if args.out else out_dir / getattr(cfg, 'out_name', 'document.docx')
     pdf = Path(args.pdf) if args.pdf else out_dir / (Path(dst).stem + '.pdf')
-    finalize(src, dst, pdf)
-    print(f'finalize 产物: {dst} / {pdf}')
+    report = out_dir / 'pagebreak_report.md' if getattr(cfg, 'pagebreak_report', False) else None
+    finalize(src, dst, pdf, report_path=report)
+    print(f'finalize 产物: {dst} / {pdf}' + (f' / {report}' if report else ''))
 
 
 def cmd_check(args):

@@ -68,8 +68,17 @@ DEFAULT_DOC = {
     'abstract_skip_prefixes': [],
     'front_matter': [{'label': 'Keywords: ', 'key': 'keywords'}],
     'cover_title_marker': '',
+    'cover_keep_title_marker': False,
+    'cover_center_table': False,
     'cover_fields': [],
     'cover_date_pattern': '',
+    'front_matter_first_line': 0,
+    'refs_match_template': False,
+    'pagebreak_report': False,
+    'do_not_compress_pictures': False,
+    'enhance_figures': [],
+    'enhance_figures_dpi': 300,
+    'enhance_figures_gamma': 1.18,
 }
 
 

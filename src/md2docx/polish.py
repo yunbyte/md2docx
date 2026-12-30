@@ -338,12 +338,28 @@ def fix_footers(parts):
 
 
 def fix_references(doc, ref_pars):
-    """引用条目(批注 C171:序号顶格、悬挂缩进 2 字符、五号字):套用模板引用条目段落的段落格式;
-    按词换行并左对齐(网址不再被逐字符断开、两端对齐不会拉出大空隙);纯英文条目的全角冒号/句点改半角。"""
+    """引用条目格式修正:
+    当配置 refs_match_template=true 时严格按模板样式 42 排版(悬挂缩进对齐模板制表位 488 twips、
+    1.2 倍行距、沿用模板两端对齐);否则使用经典左对齐悬挂 420 twips 方案。"""
+    match_tpl = bool(getattr(PROF.cfg, 'refs_match_template', False))
     n_en = 0
     for p in ref_pars:
-        ppr_set(doc, p, 'w:ind', {'w:left': '420', 'w:hanging': '420', 'w:hangingChars': '200'})
-        ppr_set(doc, p, 'w:jc', {'w:val': 'left'})
+        if match_tpl:
+            tabs = mk(doc, 'w:tabs')
+            tabs.appendChild(mk(doc, 'w:tab', {'w:val': 'left', 'w:pos': '488'}))
+            ppr = kid(p, 'w:pPr')
+            if ppr is None:
+                ppr = mk(doc, 'w:pPr')
+                p.insertBefore(ppr, p.firstChild)
+            ordered_set(ppr, tabs, PPR_ORDER)
+            ppr_set(doc, p, 'w:spacing', {'w:line': '288', 'w:lineRule': 'auto'})
+            ppr_set(doc, p, 'w:ind', {'w:left': '488', 'w:hanging': '488'})
+            jc = kid(ppr, 'w:jc')
+            if jc is not None:
+                remove(jc)
+        else:
+            ppr_set(doc, p, 'w:ind', {'w:left': '420', 'w:hanging': '420', 'w:hangingChars': '200'})
+            ppr_set(doc, p, 'w:jc', {'w:val': 'left'})
         ww = kid(kid(p, 'w:pPr'), 'w:wordWrap')
         if ww is not None:
             remove(ww)
@@ -354,8 +370,8 @@ def fix_references(doc, ref_pars):
                 if t2 != t:
                     set_run_text(doc, r, t2)
                     n_en += 1
-                    n_en += 1
-    log(f'  引用条目: {len(ref_pars)} 条设为序号顶格、悬挂缩进 2 字符、左对齐;英文条目标点改半角 {n_en} 条')
+    mode = '严格按模板(悬挂488对齐制表位/1.2倍行距/两端对齐)' if match_tpl else '序号顶格/悬挂2字符/左对齐'
+    log(f'  引用条目: {len(ref_pars)} 条设为{mode};英文条目标点改半角 {n_en} 条')
 
 
 def fix_final_header(doc, body):
@@ -461,6 +477,64 @@ def fix_cover(doc, body, lm, subtitle):
                     remove(r)
                 log(f'  封面: 副标题 -> {subtitle}')
                 return
+
+def fix_cover_table(doc, body, lm):
+    """封面信息表(专业/学生姓名/学号/指导教师):紧包内容宽度并整表居中,
+    左列右对齐保持冒号纵向对齐,右列在各自单元格内居中,去掉模板多余左右缩进。"""
+    if not getattr(PROF.cfg, 'cover_center_table', False):
+        return
+    TBLPR_ORDER = ['w:tblStyle', 'w:tblpPr', 'w:tblOverlap', 'w:bidiVisual', 'w:tblStyleRowBandSize',
+                   'w:tblStyleColBandSize', 'w:tblW', 'w:jc', 'w:tblCellSpacing', 'w:tblInd',
+                   'w:tblBorders', 'w:shd', 'w:tblLayout', 'w:tblCellMar', 'w:tblLook', 'w:tblCaption',
+                   'w:tblDescription']
+    TCPR_ORDER = ['w:cnfStyle', 'w:tcW', 'w:gridSpan', 'w:hMerge', 'w:vMerge', 'w:tcBorders',
+                  'w:shd', 'w:noWrap', 'w:tcMar', 'w:textDirection', 'w:tcFitText', 'w:vAlign', 'w:hideMark']
+    end = top_index(body, lm['abstract'])
+    tbls = [c for c in body.childNodes[:end] if c.nodeType == c.ELEMENT_NODE and c.tagName == 'w:tbl']
+    if not tbls:
+        return
+    tbl = tbls[0]
+    rows = kids(tbl, 'w:tr')
+    if not rows or len(kids(rows[0], 'w:tc')) != 2:
+        return
+    # 按三号字(16pt = 320 twips/em)估算左右列所需宽度,使视觉块整体在版心居中
+    def _disp_em(s):
+        return sum(1.0 if ord(ch) >= 0x2E80 else 0.52 for ch in s)
+    max_l = max((_disp_em(''.join(ptext(p) for p in kids(kids(r, 'w:tc')[0], 'w:p')).strip()) for r in rows), default=5.0)
+    max_r = max((_disp_em(''.join(ptext(p) for p in kids(kids(r, 'w:tc')[1], 'w:p')).strip()) for r in rows), default=8.0)
+    left_w = max(2000, int(round(max_l * 320 + 360)))
+    right_w = max(3100, int(round(max_r * 320 + 540)))
+    total_w = min(left_w + right_w, TEXT_W_TWIPS)
+    if left_w + right_w > total_w:
+        right_w = total_w - left_w
+    tblpr = kid(tbl, 'w:tblPr')
+    if tblpr is None:
+        tblpr = mk(doc, 'w:tblPr')
+        tbl.insertBefore(tblpr, tbl.firstChild)
+    ordered_set(tblpr, mk(doc, 'w:tblW', {'w:w': str(total_w), 'w:type': 'dxa'}), TBLPR_ORDER)
+    ordered_set(tblpr, mk(doc, 'w:jc', {'w:val': 'center'}), TBLPR_ORDER)
+    ordered_set(tblpr, mk(doc, 'w:tblLayout', {'w:type': 'fixed'}), TBLPR_ORDER)
+    grid = kid(tbl, 'w:tblGrid')
+    if grid is not None:
+        for gc, w in zip(kids(grid, 'w:gridCol'), (left_w, right_w)):
+            gc.setAttribute('w:w', str(w))
+    for tr in rows:
+        tcs = kids(tr, 'w:tc')
+        for ci, (tc, w) in enumerate(zip(tcs, (left_w, right_w))):
+            tcpr = kid(tc, 'w:tcPr')
+            if tcpr is None:
+                tcpr = mk(doc, 'w:tcPr')
+                tc.insertBefore(tcpr, tc.firstChild)
+            ordered_set(tcpr, mk(doc, 'w:tcW', {'w:w': str(w), 'w:type': 'dxa'}), TCPR_ORDER)
+            ordered_set(tcpr, mk(doc, 'w:vAlign', {'w:val': 'center'}), TCPR_ORDER)
+            for p in kids(tc, 'w:p'):
+                ww = kid(kid(p, 'w:pPr'), 'w:wordWrap')
+                if ww is not None:
+                    remove(ww)
+                ppr_set(doc, p, 'w:ind', {'w:firstLine': '0', 'w:firstLineChars': '0'})
+                ppr_set(doc, p, 'w:jc', {'w:val': 'right' if ci == 0 else 'center'})
+    log(f'  封面信息表: 居中紧包总宽 {total_w} twips (左列 {left_w} 右对齐冒号,右列 {right_w} 居中)')
+
 
 def delete_empty_sections(doc, body, lm):
     """档案 optional_sections 列出的地标若只有标题(无正文),整节删除。"""
@@ -725,6 +799,7 @@ def polish(src, dst, env, *, figs=None, thanks=None, subtitle='',
     fix_thanks_pagebreak(doc, body, lm)
     strip_comments(doc, parts)
     fix_cover(doc, body, lm, subtitle)
+    fix_cover_table(doc, body, lm)
     delete_empty_sections(doc, body, lm)
     fix_list_lt(doc)
     restructure_toc(doc, body, lm)

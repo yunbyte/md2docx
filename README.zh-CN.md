@@ -39,6 +39,16 @@ md2docx all --doc-dir ./mydoc --template ./template.docx --out-dir ./dist
 
 最小示例见 `examples/sample-doc/`，Markdown 方言见 `docs/markdown-conventions.md`。
 
+## 工作区
+
+`workspace/` 下的文档目录**只在本地存在**，不会被 git 提交（见 `.gitignore`）。
+每篇文档建一个子目录，放入 Markdown 源文件后运行流水线，生成的文件会落在
+该子目录的 `out/` 下。
+
+```bash
+md2docx all --doc-dir workspace/my-doc --template /path/to/template.docx
+```
+
 ## 模板档案
 
 所有与模板相关的常量都在**档案（profile）**文件里（样式、节地标、页眉关系 ID、

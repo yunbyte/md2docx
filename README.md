@@ -45,6 +45,17 @@ md2docx all --doc-dir ./mydoc --template ./template.docx --out-dir ./dist
 See `examples/sample-doc/` for a minimal working example and
 `docs/markdown-conventions.md` for the Markdown dialect.
 
+## Workspace
+
+Document directories under `workspace/` are **local only** — git never
+commits them (see `.gitignore`). Create one folder per document, drop in
+the Markdown sources, and run the pipeline; generated files land in that
+folder's `out/` subdirectory.
+
+```bash
+md2docx all --doc-dir workspace/my-doc --template /path/to/template.docx
+```
+
 ## Template profiles
 
 Everything template-specific lives in a **profile** file (styles, section
