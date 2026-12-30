@@ -35,6 +35,16 @@ class TestOmml(unittest.TestCase):
         self.assertIn('<m:rad>', xml)
         self.assertIn('（2-1）', xml)
 
+    def test_implicit_multiplication_and_symbols(self):
+        xml = latex_to_omml(r'E = mc^2 + 2x')
+        self.assertIn('<m:sSup>', xml)
+        self.assertIn('<m:t>m</m:t>', xml)
+        self.assertIn('<m:t>2</m:t>', xml)
+        xml2 = latex_to_omml(r'\Delta x \in \mathbb_none') if False else latex_to_omml(r'\Delta x \to \infty')
+        self.assertIn('Δ', xml2)
+        self.assertIn('→', xml2)
+        self.assertIn('∞', xml2)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -86,13 +86,14 @@ def parse_blocks(md: str):
             i += 1
             continue
         if stripped.startswith("```"):
+            lang = stripped[3:].strip().split()[0].lower() if stripped[3:].strip() else ""
             buf = []
             i += 1
             while i < len(lines) and not lines[i].strip().startswith("```"):
                 buf.append(lines[i])
                 i += 1
             i += 1
-            blocks.append(("code", buf))
+            blocks.append(("code", buf, lang) if lang else ("code", buf))
             continue
         m = re.match(r"(#{1,6})\s+(.*)", stripped)
         if m:

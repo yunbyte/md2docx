@@ -3,7 +3,7 @@
 # cached results) and writes the PDF.
 param(
   [Parameter(Mandatory = $true)][string]$In,
-  [Parameter(Mandatory = $true)][string]$Pdf,
+  [string]$Pdf = '',
   [string]$Report = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -53,7 +53,9 @@ try {
   $pages = $doc.ComputeStatistics(2)     # wdStatisticPages
   $tocCount = $doc.TablesOfContents.Count
   $doc.Save()
-  $doc.ExportAsFixedFormat($Pdf, 17)     # wdExportFormatPDF
+  if ($Pdf -ne '') {
+    $doc.ExportAsFixedFormat($Pdf, 17)     # wdExportFormatPDF
+  }
 
   if ($Report -ne '') {
     $reportItems = @()

@@ -18,22 +18,26 @@ all fields/TOC and exports a PDF through Microsoft Word.
 md2docx convert   # single file or folder -> polished DOCX (generic docs, optional --preset / --pdf)
 md2docx build     # Markdown (+ template/preset) -> draft DOCX
 md2docx polish    # draft                        -> formatting-compliant DOCX
-md2docx finalize  # polished                     -> fields/TOC updated + PDF (Windows + Word)
+md2docx finalize  # polished                     -> fields/TOC updated + optional PDF (Windows + Word)
 md2docx check     # final PDF                    -> automated sanity checks
-md2docx all       # run the pipeline in order
+md2docx all       # run pipeline (DOCX only by default; pass --pdf or set export_pdf = true for PDF)
 ```
 
 ## Quick start
 
-### 1. Generic mode (no template required)
+### 1. Generic mode (template-free or with any reference `.docx`)
 
 Built-in presets cover `article` (notes/blogs, default), `tech-doc` (specs/API
-docs with numbered headings & grid tables), and `report` (cover page + TOC):
+docs with numbered headings, grid tables & syntax-highlighted code), and
+`report` (cover page + TOC). Supports YAML front-matter, inline `$LaTeX$` and
+display `$$LaTeX$$` math, inline code (protected from punctuation rules),
+blockquotes, nested/ordered lists, and clickable links:
 
 ```bash
-md2docx convert notes.md                            # default article preset
-md2docx convert api-spec.md --preset tech-doc       # technical / API doc
-md2docx convert report.md --preset report --pdf     # formal report + PDF
+md2docx convert examples/tech-spec.md --preset tech-doc          # template-free tech spec
+md2docx convert notes.md                                         # default article preset
+md2docx convert report.md --preset report --pdf                  # formal report + PDF
+md2docx convert notes.md --reference-doc ./company-style.docx    # inherit styles & header/footer
 ```
 
 ### 2. Sectioned template mode (theses / strict multi-section templates)

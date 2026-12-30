@@ -67,6 +67,7 @@ DEFAULT_DOC = {
     'figures': 'figures',
     'refs': 'refs.md',
     'template': '',
+    'reference_doc': '',
     'profile': '',
     'out_name': 'document.docx',
     'out_dir': 'out',
@@ -81,6 +82,7 @@ DEFAULT_DOC = {
     'front_matter_first_line': 0,
     'refs_match_template': False,
     'pagebreak_report': False,
+    'export_pdf': False,
     'do_not_compress_pictures': False,
     'enhance_figures': [],
     'enhance_figures_dpi': 300,
@@ -109,6 +111,7 @@ DEFAULT_DOC = {
     'header_text': '',
     'punct_normalize': True,
     'cite_superscript': False,
+    'code_highlight': True,
     'margin_top_twips': 1440,
     'margin_bottom_twips': 1440,
     'margin_left_twips': 1440,
@@ -141,7 +144,9 @@ class DocConfig:
         # Auto-detect mode if not explicitly set
         mode = merged.get('mode') or ''
         if not mode:
-            if self.source_file is not None:
+            if merged.get('reference_doc'):
+                mode = 'generic'
+            elif self.source_file is not None:
                 mode = 'generic'
             elif merged.get('template'):
                 mode = 'sectioned'
@@ -157,6 +162,10 @@ class DocConfig:
             base.update(self._explicit)
             base['mode'] = 'generic'
             merged = base
+
+        # In generic mode, --template / template acts as reference_doc if reference_doc isn't set
+        if merged['mode'] == 'generic' and not merged.get('reference_doc') and merged.get('template'):
+            merged['reference_doc'] = merged['template']
 
         self.data = merged
         for k, v in merged.items():

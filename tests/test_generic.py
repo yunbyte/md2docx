@@ -107,6 +107,92 @@ class TestGenericMode(unittest.TestCase):
         self.assertIn('作者：研发组', doc_xml)
         self.assertIn('updateFields', settings_xml)
 
+    def test_inline_math_and_code_highlight(self):
+        md = (
+            '价格为 \\$100，环境变量 `$HOME` 保持原样，行内公式 $E = mc^2$ 与 $\\alpha \\to \\beta$ 正常渲染。\n\n'
+            '```python\n'
+            '# 注释\n'
+            'def add(a, b):\n'
+            '    return a + b + 1\n'
+            '```\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src_md = root / 'math.md'
+            src_md.write_text(md, encoding='utf-8')
+            cfg = DocConfig.load(root, source_file=src_md)
+            cfg.apply_overrides({'preset': 'tech-doc'})
+            out = root / 'out.docx'
+            build_generic(root, out, cfg)
+            with zipfile.ZipFile(out) as z:
+                doc_xml = z.read('word/document.xml').decode('utf-8')
+            ET.fromstring(doc_xml)
+            self.assertIn('$100', doc_xml)
+            self.assertIn('$HOME', doc_xml)
+            self.assertIn('<m:sSup>', doc_xml)
+            self.assertIn('α', doc_xml)
+            self.assertIn('→', doc_xml)
+            # Highlight colors: keyword CF222E, comment 6E7781, number 0550AE
+            self.assertIn('w:val="CF222E"', doc_xml)
+            self.assertIn('w:val="6E7781"', doc_xml)
+            self.assertIn('w:val="0550AE"', doc_xml)
+
+    def test_reference_doc_inherits_styles_and_header(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Build a custom reference docx with header_text and distinctive margins
+            ref_md = root / 'ref_src.md'
+            ref_md.write_text('# 模板占位\n\n示例正文。\n', encoding='utf-8')
+            ref_cfg = DocConfig.load(root, source_file=ref_md)
+            ref_cfg.apply_overrides({
+                'preset': 'report',
+                'header_text': '公司内部技术文档',
+                'margin_left_twips': 1800,
+                'margin_right_twips': 1800,
+            })
+            ref_docx = root / 'company-ref.docx'
+            build_generic(root, ref_docx, ref_cfg)
+
+            # Convert a new markdown file using company-ref.docx as reference_doc
+            target_md = root / 'design.md'
+            target_md.write_text('# 架构设计\n\n正文引用公式 $a^2 + b^2 = c^2$。\n', encoding='utf-8')
+            cfg = DocConfig.load(root, source_file=target_md)
+            cfg.apply_overrides({'preset': 'tech-doc', 'reference_doc': str(ref_docx)})
+            out = root / 'design.docx'
+            build_generic(root, out, cfg, reference_doc=ref_docx)
+            with zipfile.ZipFile(out) as z:
+                names = set(z.namelist())
+                doc_xml = z.read('word/document.xml').decode('utf-8')
+                hdr_xml = z.read('word/header1.xml').decode('utf-8')
+            ET.fromstring(doc_xml)
+            self.assertIn('word/header1.xml', names)
+            self.assertIn('公司内部技术文档', hdr_xml)
+            self.assertIn('w:left="1800"', doc_xml)
+            self.assertIn('架构设计', doc_xml)
+            self.assertNotIn('模板占位', doc_xml)
+            self.assertIn('<m:sSup>', doc_xml)
+
+    def test_optional_pdf_target_resolution(self):
+        import argparse
+        from md2docx.cli import _resolve_pdf_target
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dst = root / 'out.docx'
+            cfg = DocConfig(root, {})
+            # Default: no PDF
+            ns = argparse.Namespace(pdf=None, no_pdf=False)
+            self.assertIsNone(_resolve_pdf_target(ns, cfg, root, dst))
+            # --pdf with no path -> sibling .pdf
+            ns = argparse.Namespace(pdf='__auto__', no_pdf=False)
+            self.assertEqual(_resolve_pdf_target(ns, cfg, root, dst), root / 'out.pdf')
+            # --pdf custom.pdf
+            ns = argparse.Namespace(pdf='custom.pdf', no_pdf=False)
+            self.assertEqual(_resolve_pdf_target(ns, cfg, root, dst), root / 'custom.pdf')
+            # doc.toml export_pdf = true, overridden by --no-pdf
+            cfg2 = DocConfig(root, {'export_pdf': True})
+            self.assertEqual(_resolve_pdf_target(argparse.Namespace(pdf=None, no_pdf=False), cfg2, root, dst), root / 'out.pdf')
+            self.assertIsNone(_resolve_pdf_target(argparse.Namespace(pdf=None, no_pdf=True), cfg2, root, dst))
+
 
 if __name__ == '__main__':
     unittest.main()

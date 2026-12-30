@@ -50,17 +50,20 @@ def _write_pagebreak_report(raw_json: Path, md_path: Path):
     raw_json.unlink(missing_ok=True)
 
 
-def finalize(src, dst, pdf_path, report_path=None):
-    """Copy src → dst, update fields/TOC in Word, save, and export PDF."""
+def finalize(src, dst, pdf_path=None, report_path=None):
+    """Copy src → dst, update fields/TOC in Word, save, and optionally export PDF."""
     if platform.system() != 'Windows':
         sys.exit('finalize 需要在 Windows 上运行:它通过 COM 驱动 Microsoft Word 更新域与目录。'
                  '跳过本步骤时,请手动在 Word 中「更新域」后再交付。')
-    src, dst, pdf_path = Path(src), Path(dst), Path(pdf_path)
+    src, dst = Path(src), Path(dst)
+    pdf_path = Path(pdf_path) if pdf_path else None
     if src.resolve() != dst.resolve():
         shutil.copyfile(src, dst)
     ps1 = Path(__file__).parent / 'finalize.ps1'
     cmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-           '-File', str(ps1), '-In', str(dst), '-Pdf', str(pdf_path)]
+           '-File', str(ps1), '-In', str(dst)]
+    if pdf_path is not None:
+        cmd += ['-Pdf', str(pdf_path)]
     raw_json = Path(report_path).with_suffix('.raw.json') if report_path else None
     if raw_json:
         cmd += ['-Report', str(raw_json)]
@@ -70,7 +73,8 @@ def finalize(src, dst, pdf_path, report_path=None):
         # PowerShell 的控制台输出是系统编码(GBK),按 UTF-8 严格解码会崩溃;要点信息均为 ASCII
         stdout = proc.stdout.decode('utf-8', errors='replace')
         print(stdout, end='')
-        if proc.returncode == 0 and pdf_path.exists() and 'finalize finished' in stdout:
+        pdf_ok = (pdf_path is None) or pdf_path.exists()
+        if proc.returncode == 0 and pdf_ok and 'finalize finished' in stdout:
             if report_path and raw_json:
                 _write_pagebreak_report(raw_json, Path(report_path))
             return stdout

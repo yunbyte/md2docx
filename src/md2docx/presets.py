@@ -31,6 +31,7 @@ PRESETS: dict[str, dict] = {
         'header_text': '',
         'punct_normalize': True,
         'cite_superscript': False,
+        'code_highlight': True,
         'do_not_compress_pictures': True,
         'margin_top_twips': 1440,      # 2.54cm
         'margin_bottom_twips': 1440,
@@ -64,6 +65,7 @@ PRESETS: dict[str, dict] = {
         'header_text': '',
         'punct_normalize': False,      # 技术/接口文档默认保留原始英文标点
         'cite_superscript': False,
+        'code_highlight': True,
         'do_not_compress_pictures': True,
         'margin_top_twips': 1360,      # 2.4cm
         'margin_bottom_twips': 1360,
@@ -97,6 +99,7 @@ PRESETS: dict[str, dict] = {
         'header_text': '',
         'punct_normalize': True,
         'cite_superscript': True,
+        'code_highlight': True,
         'do_not_compress_pictures': True,
         'margin_top_twips': 1440,
         'margin_bottom_twips': 1440,

@@ -16,9 +16,15 @@ from .mdparse import esc
 
 GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "theta": "θ",
          "lambda": "λ", "mu": "μ", "rho": "ρ", "sigma": "σ", "tau": "τ", "phi": "φ",
-         "omega": "ω", "pi": "π", "eta": "η", "xi": "ξ"}
-REL_OPS = {"leq": "≤", "geq": "≥", "neq": "≠", "approx": "≈", "sim": "~", "propto": "∝"}
-ADD_OPS = {"times": "×", "cdot": "·", "pm": "±"}
+         "omega": "ω", "pi": "π", "eta": "η", "xi": "ξ",
+         "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Pi": "Π",
+         "Sigma": "Σ", "Phi": "Φ", "Omega": "Ω",
+         "infty": "∞", "partial": "∂", "nabla": "∇", "forall": "∀", "exists": "∃"}
+REL_OPS = {"leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠",
+           "approx": "≈", "sim": "~", "propto": "∝", "in": "∈", "notin": "∉",
+           "subset": "⊂", "subseteq": "⊆", "to": "→", "rightarrow": "→",
+           "leftarrow": "←", "Rightarrow": "⇒", "Leftrightarrow": "⇔"}
+ADD_OPS = {"times": "×", "cdot": "·", "pm": "±", "mp": "∓", "cup": "∪", "cap": "∩"}
 
 
 class LatexError(Exception):
@@ -136,9 +142,13 @@ class OMML:
                 if cmd in REL_OPS:
                     self.i = save          # 回退,关系符由 parse_rel 处理
                     break
-                # 其它命令(希腊字母/sqrt/sum/text 等)作为普通原子解析
+                # 其它命令(希腊字母/sqrt/sum/text 等)作为普通因子解析(支持上下标)
                 self.i = save
-                out += self.parse_atom()
+                out += self.parse_unary()
+                continue
+            if c and (c.isalnum() or c in "([|"):
+                # 隐式乘法,如 2x、mc^2、a(b+c)
+                out += self.parse_unary()
                 continue
             break
         return out
