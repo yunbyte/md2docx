@@ -10,14 +10,27 @@ Microsoft Word 更新全部域与目录并导出 PDF。
 ## 流水线
 
 ```
-md2docx build     # Markdown + 模板 -> 草稿 DOCX
-md2docx polish    # 草稿             -> 排版合规 DOCX
-md2docx finalize  # 成稿             -> 更新域/目录 + 导出 PDF（Windows + Word）
-md2docx check     # 最终 PDF         -> 自动化抽查
-md2docx all       # 按顺序执行以上四步
+md2docx convert   # 单文件或目录一步转成稿 DOCX(通用文章推荐,可选 --preset / --pdf)
+md2docx build     # Markdown (+ 可选模板/预设) -> 草稿 DOCX
+md2docx polish    # 草稿                      -> 排版合规 DOCX
+md2docx finalize  # 成稿                      -> 更新域/目录 + 导出 PDF（Windows + Word）
+md2docx check     # 最终 PDF                  -> 自动化抽查
+md2docx all       # 按顺序执行流水线
 ```
 
 ## 快速开始
+
+### 1. 通用模式（无需模板，单文件或目录直接转）
+
+内置 `article`（个人笔记/博客，默认）、`tech-doc`（技术设计方案/接口文档）与 `report`（汇报报告，带封面与目录）三套预设，支持 YAML front-matter、行内代码、引用块、有序/嵌套列表、超链接、三线表/网格表与公式：
+
+```bash
+md2docx convert notes.md                            # 默认 article 预设
+md2docx convert api-spec.md --preset tech-doc       # 技术/接口文档(编号 + 网格表)
+md2docx convert report.md --preset report --pdf     # 汇报报告(封面 + 目录 + 导出 PDF)
+```
+
+### 2. 分节模板模式（毕业论文/国标报告等强模板文档）
 
 准备一个文档目录：
 

@@ -2,21 +2,73 @@
 
 Converts the Markdown dialect used by md2docx into block structures:
 
-    ('h', level, text)      heading, level 1-4
-    ('p', text)             paragraph (inline **bold** and [n] citations kept as text)
-    ('table', rows)         GFM pipe table, rows = list[list[str]]
-    ('img', caption, path)  image with its caption
-    ('formula', latex)      display formula (raw LaTeX, converted later)
-    ('li', text)            list item
-    ('code', lines)         fenced code block
+    ('h', level, text)          heading, level 1-6
+    ('p', text)                 paragraph (inline formatting kept as raw text)
+    ('table', rows)             GFM pipe table, rows = list[list[str]]
+    ('img', caption, path)      image with its caption
+    ('formula', latex)          display formula (raw LaTeX, converted later)
+    ('li', text)                top-level unordered list item (backward compat)
+    ('uli', level, text)        nested unordered list item (level >= 1)
+    ('oli', level, num, text)   ordered list item (level >= 0, display number)
+    ('quote', lines)            blockquote paragraph lines
+    ('hr',)                     horizontal rule (--- / *** / ___)
+    ('code', lines)             fenced code block
 """
 
 import re
+
+_HR_RE = re.compile(r'^(?:[-]{3,}|[*]{3,}|[_]{3,})\s*$')
+_OLI_RE = re.compile(r'^(\s*)(\d+)[.)]\s+(.*)$')
+_ULI_RE = re.compile(r'^(\s*)[-*+]\s+(.*)$')
 
 
 def esc(t: str) -> str:
     return (t.replace("&", "&amp;").replace("<", "&lt;")
              .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def parse_frontmatter(md: str) -> tuple[dict, str]:
+    """Extract optional leading YAML front-matter (``--- ... ---``) from a Markdown file.
+
+    Returns ``(meta_dict, body_markdown)``. If no valid front-matter exists,
+    returns ``({}, md)``.
+    """
+    text = md.lstrip('\ufeff')
+    if not text.startswith('---'):
+        return {}, md
+    lines = text.splitlines()
+    if lines[0].strip() != '---':
+        return {}, md
+    end = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() in ('---', '...'):
+            end = idx
+            break
+    if end is None:
+        return {}, md
+    meta = {}
+    for ln in lines[1:end]:
+        s = ln.strip()
+        if not s or s.startswith('#'):
+            continue
+        m = re.match(r'([\w_-]+)\s*:\s*(.*)', s)
+        if m:
+            val = m.group(2).strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            meta[m.group(1)] = val
+    return meta, "\n".join(lines[end + 1:])
+
+
+def _is_block_start(raw_line: str) -> bool:
+    s = raw_line.strip()
+    if not s:
+        return True
+    if s.startswith(("#", "|", "![", "$$", "<!--", "```", "表: ", ">")):
+        return True
+    if _HR_RE.match(s) or _ULI_RE.match(raw_line) or _OLI_RE.match(raw_line):
+        return True
+    return False
 
 
 def parse_blocks(md: str):
@@ -25,7 +77,8 @@ def parse_blocks(md: str):
     lines = md.split("\n")
     i = 0
     while i < len(lines):
-        stripped = lines[i].strip()
+        raw = lines[i]
+        stripped = raw.strip()
         if not stripped or stripped.startswith("<!--"):
             if stripped.startswith("<!--"):
                 while "-->" not in lines[i] and i < len(lines) - 1:
@@ -41,9 +94,13 @@ def parse_blocks(md: str):
             i += 1
             blocks.append(("code", buf))
             continue
-        m = re.match(r"(#{1,4})\s+(.*)", stripped)
+        m = re.match(r"(#{1,6})\s+(.*)", stripped)
         if m:
             blocks.append(("h", len(m.group(1)), m.group(2).strip()))
+            i += 1
+            continue
+        if _HR_RE.match(stripped):
+            blocks.append(("hr",))
             i += 1
             continue
         if stripped.startswith("$$"):
@@ -61,6 +118,16 @@ def parse_blocks(md: str):
                 i += 1
             blocks.append(("formula", " ".join(buf).strip()))
             continue
+        if stripped.startswith(">"):
+            qbuf = []
+            while i < len(lines) and lines[i].strip().startswith(">"):
+                q = lines[i].strip()[1:]
+                if q.startswith(" "):
+                    q = q[1:]
+                qbuf.append(q)
+                i += 1
+            blocks.append(("quote", qbuf))
+            continue
         if stripped.startswith("|") and i + 1 < len(lines) \
                 and re.match(r"^\s*\|[\s:|-]+\|?\s*$", lines[i + 1]):
             rows = [[c.strip() for c in stripped.strip("|").split("|")]]
@@ -75,17 +142,30 @@ def parse_blocks(md: str):
             blocks.append(("img", m.group(1).strip(), m.group(2).strip()))
             i += 1
             continue
-        if stripped.startswith("- "):
-            blocks.append(("li", stripped[2:].strip()))
+        m_uli = _ULI_RE.match(raw)
+        if m_uli:
+            indent = len(m_uli.group(1).replace("\t", "    "))
+            level = indent // 2
+            text = m_uli.group(2).strip()
+            if level == 0:
+                blocks.append(("li", text))
+            else:
+                blocks.append(("uli", level, text))
+            i += 1
+            continue
+        m_oli = _OLI_RE.match(raw)
+        if m_oli:
+            indent = len(m_oli.group(1).replace("\t", "    "))
+            level = indent // 2
+            blocks.append(("oli", level, m_oli.group(2), m_oli.group(3).strip()))
             i += 1
             continue
         buf = [stripped]
         i += 1
         while i < len(lines):
-            nxt = lines[i].strip()
-            if not nxt or nxt.startswith(("#", "|", "![", "$$", "- ", "<!--", "```", "表: ")):
+            if _is_block_start(lines[i]):
                 break
-            buf.append(nxt)
+            buf.append(lines[i].strip())
             i += 1
         blocks.append(("p", "".join(buf)))
     return blocks

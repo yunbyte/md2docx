@@ -15,14 +15,28 @@ all fields/TOC and exports a PDF through Microsoft Word.
 ## Pipeline
 
 ```
-md2docx build     # Markdown + template  -> draft DOCX
-md2docx polish    # draft                -> formatting-compliant DOCX
-md2docx finalize  # polished             -> fields/TOC updated + PDF   (Windows + Word)
-md2docx check     # final PDF            -> automated sanity checks
-md2docx all       # the four steps in order
+md2docx convert   # single file or folder -> polished DOCX (generic docs, optional --preset / --pdf)
+md2docx build     # Markdown (+ template/preset) -> draft DOCX
+md2docx polish    # draft                        -> formatting-compliant DOCX
+md2docx finalize  # polished                     -> fields/TOC updated + PDF (Windows + Word)
+md2docx check     # final PDF                    -> automated sanity checks
+md2docx all       # run the pipeline in order
 ```
 
 ## Quick start
+
+### 1. Generic mode (no template required)
+
+Built-in presets cover `article` (notes/blogs, default), `tech-doc` (specs/API
+docs with numbered headings & grid tables), and `report` (cover page + TOC):
+
+```bash
+md2docx convert notes.md                            # default article preset
+md2docx convert api-spec.md --preset tech-doc       # technical / API doc
+md2docx convert report.md --preset report --pdf     # formal report + PDF
+```
+
+### 2. Sectioned template mode (theses / strict multi-section templates)
 
 Prepare a document directory:
 

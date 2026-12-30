@@ -1,6 +1,6 @@
 import unittest
 
-from md2docx.mdparse import parse_blocks, parse_meta
+from md2docx.mdparse import parse_blocks, parse_frontmatter, parse_meta
 
 
 class TestParseBlocks(unittest.TestCase):
@@ -32,6 +32,31 @@ class TestParseBlocks(unittest.TestCase):
     def test_code_block(self):
         blocks = parse_blocks('```\nprint(1)\nprint(2)\n```')
         self.assertEqual(blocks, [('code', ['print(1)', 'print(2)'])])
+
+    def test_quote_lists_and_hr(self):
+        md = (
+            '> 第一行\n'
+            '> 第二行\n\n'
+            '---\n\n'
+            '- 顶层项\n'
+            '  - 二级项\n'
+            '1. 有序一\n'
+            '2. 有序二\n'
+        )
+        blocks = parse_blocks(md)
+        self.assertEqual(blocks[0], ('quote', ['第一行', '第二行']))
+        self.assertEqual(blocks[1], ('hr',))
+        self.assertEqual(blocks[2], ('li', '顶层项'))
+        self.assertEqual(blocks[3], ('uli', 1, '二级项'))
+        self.assertEqual(blocks[4], ('oli', 0, '1', '有序一'))
+        self.assertEqual(blocks[5], ('oli', 0, '2', '有序二'))
+
+    def test_frontmatter(self):
+        md = '---\ntitle: "API 设计方案"\nauthor: 张三\n---\n\n# 概述\n\n正文。\n'
+        fm, body = parse_frontmatter(md)
+        self.assertEqual(fm['title'], 'API 设计方案')
+        self.assertEqual(fm['author'], '张三')
+        self.assertTrue(body.strip().startswith('# 概述'))
 
 
 class TestParseMeta(unittest.TestCase):

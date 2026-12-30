@@ -165,11 +165,21 @@ def is_cite_run(r):
     return bool(CITE_RE.match(run_text(r)))
 
 
-def is_code_para(p):
-    for f in p.getElementsByTagName('w:rFonts'):
-        if f.getAttribute('w:ascii') == 'Consolas':
+def is_code_run(r):
+    for f in r.getElementsByTagName('w:rFonts'):
+        if f.getAttribute('w:ascii') in ('Consolas', 'Courier New'):
             return True
     return False
+
+
+def is_code_para(p):
+    runs = text_runs(p)
+    if not runs:
+        for f in p.getElementsByTagName('w:rFonts'):
+            if f.getAttribute('w:ascii') in ('Consolas', 'Courier New'):
+                return True
+        return False
+    return all(is_code_run(r) for r in runs)
 
 
 def cite_nums(s):
@@ -605,10 +615,11 @@ def fix_list_lt(doc):
 
 # ---------------------------------------------------------------- 3. 标点与引用
 
-def punct_edits(full):
-    """对段落全文计算单字符替换 {位置: 新字符}。"""
+def punct_edits(full, protected=None):
+    """对段落全文计算单字符替换 {位置: 新字符}。protected 为受保护索引集合(如行内代码)。"""
     n = len(full)
     ed = {}
+    prot = protected or set()
 
     def cj(ch):
         return bool(ch) and bool(CJK_RE.match(ch))
@@ -619,7 +630,7 @@ def punct_edits(full):
     def nxt(i):
         return full[i + 1] if i < n - 1 else ''
 
-    skip = set()
+    skip = set(prot)
     for m in re.finditer(r'"\\0asm"', full):
         skip.update({m.start(), m.end() - 1})
     opening = True
@@ -629,6 +640,8 @@ def punct_edits(full):
             opening = not opening
     stack = []
     for i, ch in enumerate(full):
+        if i in prot:
+            continue
         if ch == '(':
             stack.append(i)
         elif ch == ')' and stack:
@@ -636,6 +649,8 @@ def punct_edits(full):
             if j == 0 or cj(prev(j)) or cj(nxt(i)) or any(cj(c) for c in full[j + 1:i]):
                 ed[j], ed[i] = '\uff08', '\uff09'
     for i, ch in enumerate(full):
+        if i in prot:
+            continue
         a, b = prev(i), nxt(i)
         if ch in ',;':
             if cj(a) or cj(b) or (a and a in ')]%]'):
@@ -655,13 +670,22 @@ def apply_punct(doc, p):
     if not runs:
         return 0
     texts = [run_text(r) for r in runs]
+    protected = set()
+    pos = 0
+    for r, t in zip(runs, texts):
+        if is_code_run(r):
+            protected.update(range(pos, pos + len(t)))
+        pos += len(t)
     full = ''.join(texts)
-    ed = punct_edits(full)
+    ed = punct_edits(full, protected=protected)
     if not ed:
         return 0
     pos = 0
     n = 0
     for r, t in zip(runs, texts):
+        if is_code_run(r):
+            pos += len(t)
+            continue
         s = list(t)
         for k in range(len(t)):
             if pos + k in ed:
@@ -774,6 +798,56 @@ def replace_figures(doc, parts, fig_dir):
 
 # ---------------------------------------------------------------- 主流程
 
+def _polish_generic(doc, body, parts, names, dst, env, *, figs=None, keep_update_fields=False):
+    """通用模式(无固定论文分节模板)的轻量排版优化:表格列宽自适应、可选标点规整、图片替换。"""
+    log('[1] 通用排版优化')
+    ntab = 0
+    tbl_w = env.layout['table_width_twips']
+    for tbl in [c for c in body.childNodes if c.nodeType == c.ELEMENT_NODE and c.tagName == 'w:tbl']:
+        rows = kids(tbl, 'w:tr')
+        if not rows:
+            continue
+        ntab += 1
+        widths = fit_columns(tbl, tbl_w, ptext, kids)
+        log(f'  表格 {ntab}: 列宽(twips) {widths}')
+    log(f'  表格: 处理 {ntab} 个')
+
+    fix_list_lt(doc)
+
+    do_punct = bool(getattr(env.cfg, 'punct_normalize', True))
+    npunct = nmerge = nwd = 0
+    for p in body.getElementsByTagName('w:p'):
+        if is_code_para(p):
+            continue
+        nmerge += merge_cite_runs(doc, p)
+        if do_punct and style_of(p) not in ('TOC1', 'TOC2', 'TOC3', 'ReferenceItem'):
+            npunct += apply_punct(doc, p)
+        wc = kid(kid(p, 'w:pPr'), 'w:widowControl')
+        if wc is None:
+            ppr_set(doc, p, 'w:widowControl', {})
+            nwd += 1
+    log(f'  正文: 标点规整 {npunct} 处(开启={do_punct}); 引用合并 {nmerge} 处; 孤行控制 {nwd} 段')
+
+    if figs:
+        replace_figures(doc, parts, figs)
+
+    log('[2] 写出')
+    settings = parts['word/settings.xml'].decode('utf-8')
+    if keep_update_fields or getattr(env.cfg, 'toc', False):
+        if 'updateFields' not in settings:
+            settings = settings.replace('</w:settings>', '<w:updateFields w:val="true"/></w:settings>')
+    else:
+        settings = re.sub(r'<w:updateFields\b[^>]*/>', '', settings)
+    parts['word/settings.xml'] = settings.encode('utf-8')
+    xml = doc.documentElement.toxml()
+    parts['word/document.xml'] = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + xml).encode('utf-8')
+    with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+        for n in names:
+            if n in parts and not n.endswith('/'):
+                z.writestr(n, parts[n])
+    log(f'完成: {dst}')
+
+
 def polish(src, dst, env, *, figs=None, thanks=None, subtitle='',
            renumber_refs=True, keep_update_fields=False):
     """排版修正主流程:src → dst。env 为 config.Env(模板档案 + 文档配置)。"""
@@ -785,6 +859,9 @@ def polish(src, dst, env, *, figs=None, thanks=None, subtitle='',
         parts = {n: z.read(n) for n in names}
     doc = minidom.parseString(parts['word/document.xml'])
     body = kid(doc.documentElement, 'w:body')
+    if getattr(env, 'mode', 'sectioned') == 'generic':
+        return _polish_generic(doc, body, parts, names, dst, env,
+                               figs=figs, keep_update_fields=keep_update_fields)
     lm = find_landmarks(body)
     for k in ('abstract', 'toc_title', 'toc_field', 'ch1', 'thanks', 'refs'):
         if k not in lm:

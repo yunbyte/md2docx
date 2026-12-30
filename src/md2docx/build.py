@@ -37,10 +37,7 @@ FIG_MAX_W_EMU = int(5.8 * 914400)
 FIG_MAX_H_EMU = 0
 FIG_DPI = 96
 # ---------------------------------------------------------------- XML 工具
-
-def esc(t: str) -> str:
-    return (t.replace("&", "&amp;").replace("<", "&lt;")
-             .replace(">", "&gt;").replace('"', "&quot;"))
+# esc / parse_blocks / parse_meta 统一来自顶部导入的 mdparse 模块。
 
 
 def top_level_elements(body: str):
@@ -312,95 +309,6 @@ def drawing_xml(rid: str, w_px: int, h_px: int) -> str:
             f"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>")
 
 
-# ---------------------------------------------------------------- Markdown 解析
-
-def parse_blocks(md: str):
-    """→ [('h', level, text) | ('p', text) | ('table', rows) | ('img', caption, path)
-          | ('formula', latex) | ('li', text)]"""
-    blocks = []
-    lines = md.split("\n")
-    i = 0
-    while i < len(lines):
-        stripped = lines[i].strip()
-        if not stripped or stripped.startswith("<!--"):
-            if stripped.startswith("<!--"):
-                while "-->" not in lines[i] and i < len(lines) - 1:
-                    i += 1
-            i += 1
-            continue
-        if stripped.startswith("```"):
-            buf = []
-            i += 1
-            while i < len(lines) and not lines[i].strip().startswith("```"):
-                buf.append(lines[i])
-                i += 1
-            i += 1
-            blocks.append(("code", buf))
-            continue
-        m = re.match(r"(#{1,4})\s+(.*)", stripped)
-        if m:
-            blocks.append(("h", len(m.group(1)), m.group(2).strip()))
-            i += 1
-            continue
-        if stripped.startswith("$$"):
-            if stripped.endswith("$$") and len(stripped) > 4:
-                blocks.append(("formula", stripped[2:-2].strip()))
-                i += 1
-                continue
-            buf = [stripped[2:]]
-            i += 1
-            while i < len(lines) and "$$" not in lines[i]:
-                buf.append(lines[i])
-                i += 1
-            if i < len(lines):
-                buf.append(lines[i].split("$$")[0])
-                i += 1
-            blocks.append(("formula", " ".join(buf).strip()))
-            continue
-        if stripped.startswith("|") and i + 1 < len(lines) \
-                and re.match(r"^\s*\|[\s:|-]+\|?\s*$", lines[i + 1]):
-            rows = [[c.strip() for c in stripped.strip("|").split("|")]]
-            i += 2
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
-                i += 1
-            blocks.append(("table", rows))
-            continue
-        m = re.match(r"!\[(.*?)\]\((.+?)\)\s*$", stripped)
-        if m:
-            blocks.append(("img", m.group(1).strip(), m.group(2).strip()))
-            i += 1
-            continue
-        if stripped.startswith("- "):
-            blocks.append(("li", stripped[2:].strip()))
-            i += 1
-            continue
-        buf = [stripped]
-        i += 1
-        while i < len(lines):
-            nxt = lines[i].strip()
-            if not nxt or nxt.startswith(("#", "|", "![", "$$", "- ", "<!--", "```", "表: ")):
-                break
-            buf.append(nxt)
-            i += 1
-        blocks.append(("p", "".join(buf)))
-    return blocks
-
-
-def parse_meta(md: str):
-    meta = {}
-    lines = md.split("\n")
-    idx = 0
-    for idx, line in enumerate(lines):
-        if line.startswith("#"):
-            break
-        m = re.match(r"([\w_]+)\s*:\s*(.+)", line.strip())
-        if m:
-            meta[m.group(1)] = m.group(2).strip()
-    abstract = [b[1] for b in parse_blocks("\n".join(lines[idx:])) if b[0] == "p"]
-    return meta, abstract
-
-
 # ---------------------------------------------------------------- 装配
 
 def read_optional(name):
@@ -489,6 +397,14 @@ class Builder:
                 buf.append(p_formula(b[1], f"{self.chapter}-{self.eq}"))
             elif kind == "li":
                 buf.append(p_body("- " + b[1]))
+            elif kind == "uli":
+                buf.append(p_body("  " * b[1] + "- " + b[2]))
+            elif kind == "oli":
+                buf.append(p_body("  " * b[1] + f"{b[2]}. " + b[3]))
+            elif kind == "quote":
+                buf.append(p_body(" ".join(ln.strip() for ln in b[1] if ln.strip())))
+            elif kind == "hr":
+                buf.append('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>')
             elif kind == "code":
                 # 代码块: 等宽字体段落,行间 <w:br/>,无首行缩进
                 runs = []
@@ -664,7 +580,7 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
     thanks_xml = (p_heading(1, prof.landmarks['thanks'], suppress_num=True, bookmark=new_bm("_TocC"))
                   + b.render_blocks(back_blocks['thanks'], in_chapter=False) + wrap_sect(sect_thanks))
     ref_xml = (p_heading(1, prof.landmarks['refs'], suppress_num=True, bookmark=new_bm("_TocC")) + "".join(
-        f'<w:p><w:pPr><w:pStyle w:val="42"/><w:wordWrap w:val="0"/></w:pPr>'
+        f'<w:p><w:pPr><w:pStyle w:val="{REF_STY}"/><w:wordWrap w:val="0"/></w:pPr>'
         f"<w:r>{RPR_EAST}<w:t>{esc(r)}</w:t></w:r></w:p>" for r in refs) + wrap_sect(sect_ref))
     appx_xml = (p_heading(1, prof.landmarks['appendix'], suppress_num=True, bookmark=new_bm("_TocC"))
                 + b.render_blocks(back_blocks['appendix'], in_chapter=False) + wrap_sect(sect_appx))
@@ -672,7 +588,7 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
                 + b.render_blocks(back_blocks['achv'], in_chapter=False) + wrap_sect(sect_achv))
 
     # ---- 目录节(外层 TOC 域 + 静态缓存;TOC_REG 此时已按文档顺序登记完毕)
-    toc_buf = [f'<w:p><w:pPr><w:pStyle w:val="49"/><w:wordWrap w:val="0"/>'
+    toc_buf = [f'<w:p><w:pPr><w:pStyle w:val="{TOC_TITLE_STY}"/><w:wordWrap w:val="0"/>'
                f'<w:spacing w:before="480" w:beforeLines="200" w:after="240" w:afterLines="100"/></w:pPr>'
                f'<w:r>{RPR_EAST}<w:t>目  录</w:t></w:r></w:p>']
     toc_buf.append('<w:p><w:pPr><w:wordWrap w:val="0"/></w:pPr>'
@@ -682,7 +598,7 @@ def build(doc_dir: Path, template: Path, out_path: Path, prof, cfg):
     toc_buf.append('<w:p><w:pPr><w:wordWrap w:val="0"/></w:pPr>'
                    '<w:r><w:rPr><w:b/></w:rPr><w:t>（在 Word 中右键此处选择“更新域”以刷新目录页码）</w:t></w:r></w:p>')
     for level, text, bm in TOC_REG:
-        st = {1: "22", 2: "25", 3: "16"}[level]
+        st = TOC_STY[level]
         toc_buf.append(
             f'<w:p><w:pPr><w:pStyle w:val="{st}"/>'
             f'<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{CONTENT_W}"/></w:tabs></w:pPr>'
